@@ -39,7 +39,7 @@ function valid(c){
 function findIsbn(t){
   const m=t.match(/(?:\/dp\/|\/gp\/product\/)(\d{9}[\dX])/i);
   if(m&&valid(m[1].toUpperCase()))return m[1].toUpperCase();
-  const c=t.replace(/(\d)[- ](?=\d)/g,'$1').match(/97[89]\d{10}|\b\d{9}[\dX]\b/g)||[];
+  const c=t.replace(/https?:\/\/[^\s]*vinted\.[^\s]*/gi,'').replace(/(\d)[- ](?=\d)/g,'$1').match(/97[89]\d{10}|\b\d{9}[\dX]\b/g)||[];
   return c.find(valid)||'';
 }
 function guessTitle(t){
@@ -91,7 +91,7 @@ function picture(b,alt){
   const src=b.cover||(b.isbn?`https://covers.openlibrary.org/b/isbn/${b.isbn}-M.jpg?default=false`:'');
   return src?el('img',{src,alt,onerror:e=>e.target.remove()}):'';
 }
-async function search(text){
+async function search(text,auto){
   const link=(text.match(/https?:\/\/\S+/)||[])[0]||'';
   const isbn=findIsbn(text), q=isbn?'isbn:'+isbn:guessTitle(text);
   const out=document.getElementById('results');
@@ -105,11 +105,15 @@ async function search(text){
   }
   if(!found.length&&!isbn&&failed==2)return msg('Ricerca non riuscita. Controlla la connessione e riprova.');
   if(!found.length)found=[{title:isbn?'ISBN '+isbn:q,isbn,author:''}];
-  msg('Tocca l’edizione giusta per salvarla.');
-  found.forEach(b=>out.append(card(b,()=>{
-    if(!books.some(x=>b.isbn?x.isbn==b.isbn:x.title==b.title&&x.author==b.author))books.unshift({...b,link,id:Date.now()});
+  const add=b=>{
+    const old=books.some(x=>b.isbn?x.isbn==b.isbn:x.title==b.title&&x.author==b.author);
+    if(!old)books.unshift({...b,link,id:Date.now()});
     save();list();
-  })));
+    msg((old?'Era già in lista: ':'Aggiunto: ')+b.title);
+  };
+  if(auto)return add(found[0]);
+  msg('Tocca l’edizione giusta per salvarla.');
+  found.forEach(b=>out.append(card(b,()=>add(b))));
 }
 function card(b,go){
   return el('button',{className:'row',onclick:go},picture(b,''),
@@ -163,7 +167,7 @@ function fromHash(){
   try{t=decodeURIComponent(t)}catch(e){}
   history.replaceState(null,'',location.pathname);
   app.querySelector('input').value=t;
-  search(t);
+  search(t,true);
 }
 addEventListener('hashchange',fromHash);
 fromHash();
