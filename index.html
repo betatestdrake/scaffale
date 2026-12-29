@@ -139,6 +139,9 @@ function detail(b,done){
     .forEach(([k,v])=>{if(v)info.append(el('dt',{textContent:k}),el('dd',{textContent:v}))});
   app.replaceChildren(el('button',{textContent:'Torna alla lista',onclick:list}),el('h2',{textContent:b.title}),
     picture(b,'Copertina'),info,el('p',{id:'msg'}),
+    b.isbn?el('button',{textContent:'Copia ISBN '+b.isbn,onclick:async e=>{
+      try{await navigator.clipboard.writeText(b.isbn);e.target.textContent='Copiato: '+b.isbn}
+      catch(x){e.target.textContent='Copia a mano: '+b.isbn;e.target.style.userSelect=e.target.style.webkitUserSelect='text'}}}):el('p',{textContent:'ISBN non disponibile per questo libro.'}),
     el('h2',{textContent:'Cerca dai rivenditori'}),...shops.map(([n,u])=>link(u+q,n)),
     /^https?:/.test(b.link)?link(b.link,'Annuncio salvato'):'',el('p'),
     el('button',{textContent:'Rimuovi dalla wishlist',onclick:e=>{
