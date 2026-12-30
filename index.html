@@ -53,10 +53,19 @@ function guessTitle(t){
     return slug.replace(/^\d+-/,'').replace(/[-_]+/g,' ').trim();
   }catch(e){return ''}
 }
+let googleError=0;
+const gkey=()=>{try{return localStorage.getItem('gkey')||''}catch(e){return ''}};
 async function google(q){
-  const r=await fetch('https://www.googleapis.com/books/v1/volumes?maxResults=6&q='+encodeURIComponent(q));
+  const r=await fetch('https://www.googleapis.com/books/v1/volumes?maxResults=6&q='+encodeURIComponent(q)+(gkey()?'&key='+encodeURIComponent(gkey()):''));
+  googleError=r.ok?0:r.status;
   if(!r.ok)throw 0;
-  return ((await r.json()).items||[]).map(({volumeInfo:v})=>({
+  let items=(await r.json()).items||[];
+  if(!items.length&&q.startsWith('isbn:')){
+    const n=q.slice(5);
+    const again=await fetch('https://www.googleapis.com/books/v1/volumes?q='+n+(gkey()?'&key='+encodeURIComponent(gkey()):''));
+    if(again.ok)items=((await again.json()).items||[]).filter(i=>(i.volumeInfo.industryIdentifiers||[]).some(x=>x.identifier==n));
+  }
+  return items.map(({volumeInfo:v})=>({
     title:v.title,author:(v.authors||[]).join(', '),publisher:v.publisher,date:v.publishedDate,pages:v.pageCount,lang:v.language,desc:v.description,
     isbn:(v.industryIdentifiers||[]).find(i=>i.type=='ISBN_13')?.identifier||'',
     cover:(v.imageLinks?.thumbnail||'').replace('http:','https:')}));
@@ -69,6 +78,7 @@ async function openLib(q){
     cover:d.cover_i?`https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`:''}));
 }
 async function enrich(b){
+  if(b.title=='Libro da completare')return false;
   const q=b.isbn?'isbn:'+b.isbn:(b.title+' '+(b.author||'')).trim();
   let changed=false;
   for(const src of [google,openLib]){
@@ -126,6 +136,11 @@ async function search(text,auto){
   const isbn=findIsbn(text), q=isbn?'isbn:'+isbn:guessTitle(text);
   const out=document.getElementById('results');
   out.replaceChildren();
+  if(!q&&auto&&link){
+    if(!books.some(x=>x.link==link))books.unshift({title:'Libro da completare',author:'',isbn:'',link,id:Date.now()});
+    save();list();
+    return msg('Salvato il link: apri “Libro da completare” per inserire i dati.');
+  }
   if(!q)return msg('Da questo link non ricavo il libro. Scrivi titolo o ISBN.');
   msg('Cerco…');
   let found=[],failed=0;
@@ -141,7 +156,11 @@ async function search(text,auto){
     save();list();
     msg((old?'Era già in lista: ':'Aggiunto: ')+b.title);
   };
-  if(auto)return add(found[0]);
+  if(auto){
+    add(found[0]);
+    if(googleError)msg('Google Books ha rifiutato la richiesta (errore '+googleError+'). Serve la chiave: vedi in fondo.');
+    return;
+  }
   msg('Tocca l’edizione giusta per salvarla.');
   found.forEach(b=>out.append(card(b,()=>add(b))));
 }
@@ -162,7 +181,10 @@ function list(){
     ...(books.length?books.map(b=>card(b,()=>detail(b))):[el('p',{textContent:'Ancora vuota. Incolla un link o scrivi un ISBN qui sopra.'})]),
     el('button',{textContent:'Esporta copia',onclick:()=>{
       el('a',{href:URL.createObjectURL(new Blob([JSON.stringify(books)],{type:'application/json'})),download:'scaffale.json'}).click()}}),
-    el('button',{textContent:'Importa copia',onclick:()=>file.click()}),file);
+    el('button',{textContent:'Importa copia',onclick:()=>file.click()}),file,
+    el('button',{textContent:'Chiave Google Books',onclick:()=>{
+      const k=prompt('Incolla la chiave API di Google Books',gkey());
+      if(k!==null)try{localStorage.setItem('gkey',k.trim());msg('Chiave salvata.')}catch(e){}}}));
 }
 function detail(b,done){
   const q=encodeURIComponent(b.isbn||b.title+' '+b.author);
