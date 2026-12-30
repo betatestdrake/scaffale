@@ -77,11 +77,23 @@ async function openLib(q){
     isbn:q.startsWith('isbn:')?q.slice(5):(d.isbn||[]).find(i=>i.length==13)||'',
     cover:d.cover_i?`https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`:''}));
 }
+async function bnf(q){
+  const term=q.startsWith('isbn:')?`bib.isbn adj "${q.slice(5)}"`:`bib.anywhere all "${q.replace(/"/g,' ')}"`;
+  const r=await fetch('https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&recordSchema=dublincore&maximumRecords=6&query='+encodeURIComponent(term));
+  if(!r.ok)throw 0;
+  const xml=new DOMParser().parseFromString(await r.text(),'text/xml');
+  const NS='http://purl.org/dc/elements/1.1/';
+  return [...xml.getElementsByTagNameNS(NS,'title')].map(t=>{
+    const get=k=>t.parentNode.getElementsByTagNameNS(NS,k)[0]?.textContent||'';
+    return {title:t.textContent.split(' / ')[0],author:get('creator').split(' (')[0],publisher:get('publisher'),date:get('date'),lang:get('language'),
+      isbn:q.startsWith('isbn:')?q.slice(5):'',cover:''};
+  });
+}
 async function enrich(b){
   if(b.title=='Libro da completare')return false;
   const q=b.isbn?'isbn:'+b.isbn:(b.title+' '+(b.author||'')).trim();
   let changed=false;
-  for(const src of [google,openLib]){
+  for(const src of [google,openLib,bnf]){
     if(b.cover&&b.desc&&b.publisher&&b.pages)break;
     try{
       const x=(await src(q)).find(r=>b.isbn||r.title.toLowerCase()==b.title.toLowerCase());
@@ -107,6 +119,7 @@ function picture(b,alt){
   const list=[b.cover,
     b.isbn&&`https://covers.openlibrary.org/b/isbn/${b.isbn}-M.jpg?default=false`,
     b.isbn&&`https://www.ibs.it/images/${b.isbn}_0_0_536_0_75.jpg`,
+    b.isbn&&`https://openapi.bnf.fr/couverture/image/image/recupererImage?ISBN=${b.isbn}&couverture=1`,
     t&&`https://images-na.ssl-images-amazon.com/images/P/${t}.01.LZZZZZZZ.jpg`].filter(Boolean);
   if(!list.length)return '';
   const img=el('img',{alt,referrerPolicy:'no-referrer'});
@@ -144,11 +157,11 @@ async function search(text,auto){
   if(!q)return msg('Da questo link non ricavo il libro. Scrivi titolo o ISBN.');
   msg('Cerco…');
   let found=[],failed=0;
-  for(const src of [google,openLib]){
+  for(const src of [google,openLib,bnf]){
     try{found=await src(q)}catch(e){failed++}
     if(found.length)break;
   }
-  if(!found.length&&!isbn&&failed==2)return msg('Ricerca non riuscita. Controlla la connessione e riprova.');
+  if(!found.length&&!isbn&&failed==3)return msg('Ricerca non riuscita. Controlla la connessione e riprova.');
   if(!found.length)found=[{title:isbn?'ISBN '+isbn:q,isbn,author:''}];
   const add=b=>{
     const old=books.some(x=>b.isbn?x.isbn==b.isbn:x.title==b.title&&x.author==b.author);
@@ -188,7 +201,7 @@ function list(){
 }
 function detail(b,done){
   const q=encodeURIComponent(b.isbn||b.title+' '+b.author);
-  const shops=[['Amazon','https://www.amazon.it/s?k='],['IBS','https://www.ibs.it/search/?ts=as&query='],['Feltrinelli','https://www.lafeltrinelli.it/search/?query='],['Libraccio','https://www.libraccio.it/src/?FT='],['Vinted','https://www.vinted.it/catalog?search_text=']];
+  const shops=[['Amazon','https://www.amazon.it/s?k='],['IBS','https://www.ibs.it/search/?ts=as&query='],['Feltrinelli','https://www.lafeltrinelli.it/search/?query='],['Libraccio','https://www.libraccio.it/src/?FT='],['Vinted','https://www.vinted.it/catalog?search_text='],['Amazon UK','https://www.amazon.co.uk/s?k='],['Blackwell’s','https://blackwells.co.uk/bookshop/search/?keyword='],['Amazon FR','https://www.amazon.fr/s?k='],['Fnac','https://www.fnac.com/SearchResult/ResultList.aspx?Search=']];
   const link=(href,textContent)=>el('a',{className:'btn',href,textContent,target:'_blank',rel:'noopener'});
   const info=el('dl');
   [['Autore',b.author],['Editore',b.publisher],['Pubblicazione',b.date],['Pagine',b.pages],['Lingua',b.lang],['ISBN / EAN',b.isbn],['Prezzo di listino',b.price&&'€ '+b.price],['Trama',b.desc]]
