@@ -87,9 +87,39 @@ async function enrich(b){
   }
   return changed;
 }
+function isbn10(c){
+  if(!/^978\d{10}$/.test(c||''))return '';
+  const n=c.slice(3,12), k=(11-[...n].reduce((s,d,i)=>s+d*(10-i),0)%11)%11;
+  return n+(k==10?'X':k);
+}
 function picture(b,alt){
-  const src=b.cover||(b.isbn?`https://covers.openlibrary.org/b/isbn/${b.isbn}-M.jpg?default=false`:'');
-  return src?el('img',{src,alt,onerror:e=>e.target.remove()}):'';
+  const t=isbn10(b.isbn);
+  const list=[b.cover,
+    b.isbn&&`https://covers.openlibrary.org/b/isbn/${b.isbn}-M.jpg?default=false`,
+    b.isbn&&`https://www.ibs.it/images/${b.isbn}_0_0_536_0_75.jpg`,
+    t&&`https://images-na.ssl-images-amazon.com/images/P/${t}.01.LZZZZZZZ.jpg`].filter(Boolean);
+  if(!list.length)return '';
+  const img=el('img',{alt,referrerPolicy:'no-referrer'});
+  const next=()=>{list.length?img.src=list.shift():img.remove()};
+  img.onerror=next;
+  img.onload=()=>{if(img.naturalWidth<10)next()};
+  next();
+  return img;
+}
+function photo(b){
+  const f=el('input',{type:'file',accept:'image/*',hidden:true,onchange:()=>{
+    const img=new Image();
+    img.onload=()=>{
+      const c=el('canvas',{width:300,height:Math.round(300*img.height/img.width)});
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      b.cover=c.toDataURL('image/jpeg',.7);
+      URL.revokeObjectURL(img.src);
+      save();detail(b,true);
+    };
+    img.onerror=()=>msg('Non riesco a leggere questa immagine.');
+    img.src=URL.createObjectURL(f.files[0]);
+  }});
+  return el('span',{},el('button',{textContent:'Scegli foto copertina',onclick:()=>f.click()}),f);
 }
 async function search(text,auto){
   const link=(text.match(/https?:\/\/\S+/)||[])[0]||'';
@@ -146,6 +176,14 @@ function detail(b,done){
     b.isbn?el('button',{textContent:'Copia ISBN '+b.isbn,onclick:async e=>{
       try{await navigator.clipboard.writeText(b.isbn);e.target.textContent='Copiato: '+b.isbn}
       catch(x){e.target.textContent='Copia a mano: '+b.isbn;e.target.style.userSelect=e.target.style.webkitUserSelect='text'}}}):el('p',{textContent:'ISBN non disponibile per questo libro.'}),
+    el('button',{textContent:'Modifica titolo e autore',onclick:()=>{
+      const t=prompt('Titolo',b.title.startsWith('ISBN ')?'':b.title);
+      if(t===null)return;
+      const n=prompt('Autore',b.author||'');
+      if(t.trim())b.title=t.trim();
+      if(n!==null)b.author=n.trim();
+      save();detail(b,true)}}),
+    photo(b),
     el('h2',{textContent:'Cerca dai rivenditori'}),...shops.map(([n,u])=>link(u+q,n)),
     /^https?:/.test(b.link)?link(b.link,'Annuncio salvato'):'',el('p'),
     el('button',{textContent:'Rimuovi dalla wishlist',onclick:e=>{
