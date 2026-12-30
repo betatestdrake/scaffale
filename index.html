@@ -166,7 +166,7 @@ async function search(text,auto){
 }
 function card(b,go){
   return el('button',{className:'row',onclick:go},picture(b,''),
-    el('span',{},el('strong',{textContent:b.title}),el('br'),el('small',{textContent:[b.author,b.isbn].filter(Boolean).join(', ')})));
+    el('span',{},el('strong',{textContent:b.title}),el('br'),el('small',{textContent:[b.author,b.isbn,b.price&&'Listino € '+b.price].filter(Boolean).join(', ')})));
 }
 function list(){
   const input=el('input',{placeholder:'Link, titolo o ISBN',ariaLabel:'Link, titolo o ISBN',onkeydown:e=>{if(e.key=='Enter')search(input.value)}});
@@ -191,7 +191,7 @@ function detail(b,done){
   const shops=[['Amazon','https://www.amazon.it/s?k='],['IBS','https://www.ibs.it/search/?ts=as&query='],['Feltrinelli','https://www.lafeltrinelli.it/search/?query='],['Libraccio','https://www.libraccio.it/src/?FT='],['Vinted','https://www.vinted.it/catalog?search_text=']];
   const link=(href,textContent)=>el('a',{className:'btn',href,textContent,target:'_blank',rel:'noopener'});
   const info=el('dl');
-  [['Autore',b.author],['Editore',b.publisher],['Pubblicazione',b.date],['Pagine',b.pages],['Lingua',b.lang],['ISBN / EAN',b.isbn],['Trama',b.desc]]
+  [['Autore',b.author],['Editore',b.publisher],['Pubblicazione',b.date],['Pagine',b.pages],['Lingua',b.lang],['ISBN / EAN',b.isbn],['Prezzo di listino',b.price&&'€ '+b.price],['Trama',b.desc]]
     .forEach(([k,v])=>{if(v)info.append(el('dt',{textContent:k}),el('dd',{textContent:v}))});
   app.replaceChildren(el('button',{textContent:'Torna alla lista',onclick:list}),el('h2',{textContent:b.title}),
     picture(b,'Copertina'),info,el('p',{id:'msg'}),
@@ -204,6 +204,13 @@ function detail(b,done){
       const n=prompt('Autore',b.author||'');
       if(t.trim())b.title=t.trim();
       if(n!==null)b.author=n.trim();
+      save();detail(b,true)}}),
+    el('button',{textContent:b.price?'Modifica prezzo':'Aggiungi prezzo di listino',onclick:()=>{
+      const p=prompt('Prezzo di copertina in euro (vuoto per cancellarlo)',b.price||'');
+      if(p===null)return;
+      const v=p.replace('€','').trim().replace(',','.');
+      if(v&&!(Number(v)>0))return msg('Prezzo non valido.');
+      b.price=v?Number(v).toFixed(2).replace('.',','):'';
       save();detail(b,true)}}),
     photo(b),
     el('h2',{textContent:'Cerca dai rivenditori'}),...shops.map(([n,u])=>link(u+q,n)),
